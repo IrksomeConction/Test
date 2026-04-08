@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive World Map</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://d3js.org/topojson.v3.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #fff;
+            margin-bottom: 20px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .container {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+            width: 100%;
+            max-width: 1400px;
+        }
+
+        #map-container {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 20px;
+            backdrop-filter: blur(10px);
+        }
+
+        #info-panel {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 15px;
+            padding: 25px;
+            min-width: 300px;
+            max-width: 400px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        #info-panel.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .country-name {
+            font-size: 28px;
+            font-weight: bold;
+            color: #1a1a2e;
+            margin-bottom: 15px;
+            border-bottom: 3px solid #4a90d9;
+            padding-bottom: 10px;
+        }
+
+        .info-item {
+            margin: 15px 0;
+            padding: 12px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #4a90d9;
+        }
+
+        .info-label {
+            font-weight: 600;
+            color: #666;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .info-value {
+            font-size: 18px;
+            color: #333;
+            margin-top: 5px;
+        }
+
+        .news-section {
+            margin-top: 20px;
+        }
+
+        .news-title {
+            font-size: 16px;
+            font-weight: bold;
+            color: #1a1a2e;
+            margin-bottom: 10px;
+        }
+
+        .news-item {
+            background: #fff;
+            padding: 12px;
+            margin: 8px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .news-headline {
+            font-size: 14px;
+            color: #333;
+            margin-bottom: 5px;
+        }
+
+        .news-source {
+            font-size: 12px;
+            color: #666;
+        }
+
+        svg {
+            display: block;
+        }
+
+        .country {
+            fill: #4a90d9;
+            stroke: #ffffff;
+            stroke-width: 0.5px;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .country:hover {
+            fill: #ff6b6b;
+            filter: drop-shadow(0 0 10px rgba(255, 107, 107, 0.6));
+        }
+
+        .country.highlighted {
+            fill: #ff6b6b;
+        }
+
+        .loading {
+            color: #fff;
+            font-size: 18px;
+            padding: 50px;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                flex-direction: column;
+                align-items: center;
+            }
+
+            #info-panel {
+                width: 100%;
+                max-width: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <h1>🌍 Interactive World Map</h1>
+    
+    <div class="container">
+        <div id="map-container">
+            <div id="loading" class="loading">Loading map...</div>
+        </div>
+        
+        <div id="info-panel" class="hidden">
+            <div class="country-name" id="country-name">Select a Country</div>
+            
+            <div class="info-item">
+                <div class="info-label">Continent</div>
+                <div class="info-value" id="continent">-</div>
+            </div>
+            
+            <div class="info-item">
+                <div class="info-label">Population</div>
+                <div class="info-value" id="population">-</div>
+            </div>
+            
+            <div class="info-item">
+                <div class="info-label">Capital</div>
+                <div class="info-value" id="capital">-</div>
+            </div>
+            
+            <div class="info-item">
+                <div class="info-label">Region</div>
+                <div class="info-value" id="region">-</div>
+            </div>
+            
+            <div class="news-section">
+                <div class="news-title">📰 Latest News</div>
+                <div id="news-container">
+                    <p style="color: #666; font-size: 14px;">Hover over a country to see news</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Country data with population and continent information
+        const countryData = {
+            "United States": { population: "331,002,651", continent: "North America", capital: "Washington, D.C.", region: "Americas" },
+            "China": { population: "1,439,323,776", continent: "Asia", capital: "Beijing", region: "Asia" },
+            "India": { population: "1,380,004,385", continent: "Asia", capital: "New Delhi", region: "Asia" },
+            "Brazil": { population: "212,559,417", continent: "South America", capital: "Brasília", region: "Americas" },
+            "Russia": { population: "145,934,462", continent: "Europe/Asia", capital: "Moscow", region: "Europe" },
+            "Canada": { population: "37,742,154", continent: "North America", capital: "Ottawa", region: "Americas" },
+            "Australia": { population: "25,499,884", continent: "Oceania", capital: "Canberra", region: "Oceania" },
+            "Germany": { population: "83,783,942", continent: "Europe", capital: "Berlin", region: "Europe" },
+            "France": { population: "65,273,511", continent: "Europe", capital: "Paris", region: "Europe" },
+            "United Kingdom": { population: "67,886,011", continent: "Europe", capital: "London", region: "Europe" },
+            "Japan": { population: "126,476,461", continent: "Asia", capital: "Tokyo", region: "Asia" },
+            "Mexico": { population: "128,932,753", continent: "North America", capital: "Mexico City", region: "Americas" },
+            "Argentina": { population: "45,195,774", continent: "South America", capital: "Buenos Aires", region: "Americas" },
+            "South Africa": { population: "59,308,690", continent: "Africa", capital: "Pretoria", region: "Africa" },
+            "Egypt": { population: "102,334,404", continent: "Africa", capital: "Cairo", region: "Africa" },
+            "Nigeria": { population: "206,139,589", continent: "Africa", capital: "Abuja", region: "Africa" },
+            "Indonesia": { population: "273,523,615", continent: "Asia", capital: "Jakarta", region: "Asia" },
+            "Italy": { population: "60,461,826", continent: "Europe", capital: "Rome", region: "Europe" },
+            "Spain": { population: "46,754,778", continent: "Europe", capital: "Madrid", region: "Europe" },
+            "South Korea": { population: "51,269,185", continent: "Asia", capital: "Seoul", region: "Asia" }
+        };
+
+        // Sample news data for demonstration
+        const newsData = {
+            "United States": [
+                { headline: "Tech Innovation Summit Announced in Silicon Valley", source: "Tech Daily" },
+                { headline: "New Infrastructure Bill Passes Congress", source: "National News" }
+            ],
+            "China": [
+                { headline: "Economic Growth Exceeds Expectations", source: "Asia Business" },
+                { headline: "New Space Mission Launched Successfully", source: "Space Today" }
+            ],
+            "India": [
+                { headline: "Digital India Initiative Reaches Milestone", source: "India Times" },
+                { headline: "Renewable Energy Projects Expand", source: "Green News" }
+            ],
+            "Brazil": [
+                { headline: "Amazon Conservation Efforts Show Results", source: "Environmental Watch" },
+                { headline: "Economic Reforms Implemented", source: "Latin America Post" }
+            ],
+            "Germany": [
+                { headline: "Automotive Industry Shifts to Electric", source: "Euro Auto" },
+                { headline: "Climate Goals Ahead of Schedule", source: "Green Europe" }
+            ],
+            "Japan": [
+                { headline: "Robotics Exhibition Opens in Tokyo", source: "Tech Japan" },
+                { headline: "Cherry Blossom Season Tourism Records", source: "Travel Asia" }
+            ],
+            "Australia": [
+                { headline: "Great Barrier Reef Recovery Program", source: "Ocean News" },
+                { headline: "Mining Sector Adopts Green Technology", source: "Aus Business" }
+            ],
+            "France": [
+                { headline: "Paris Fashion Week Highlights", source: "Style Europe" },
+                { headline: "Wine Industry Celebrates Record Year", source: "Gourmet France" }
+            ],
+            "United Kingdom": [
+                { headline: "London Tech Hub Expansion", source: "UK Business" },
+                { headline: "Historic Castle Restoration Complete", source: "Heritage UK" }
+            ],
+            "Canada": [
+                { headline: "Winter Olympics Preparation Underway", source: "Sports Canada" },
+                { headline: "Maple Syrup Production Hits Record", source: "Canadian Food" }
+            ]
+        };
+
+        const width = 900;
+        const height = 600;
+
+        const svg = d3.select("#map-container")
+            .append("svg")
+            .attr("width", width)
+            .attr("height", height)
+            .attr("viewBox", `0 0 ${width} ${height}`);
+
+        const projection = d3.geoNaturalEarth1()
+            .scale(width / 5.5)
+            .translate([width / 2, height / 2]);
+
+        const path = d3.geoPath().projection(projection);
+
+        // Load world map data
+        d3.json("https://unpkg.com/world-atlas@2.0.2/countries-110m.json").then(function(world) {
+            document.getElementById("loading").style.display = "none";
+            
+            const countries = topojson.feature(world, world.objects.countries).features;
+            
+            svg.selectAll(".country")
+                .data(countries)
+                .enter()
+                .append("path")
+                .attr("class", "country")
+                .attr("d", path)
+                .attr("id", d => "country-" + d.id)
+                .on("mouseover", function(event, d) {
+                    d3.select(this).classed("highlighted", true);
+                    showCountryInfo(d);
+                })
+                .on("mouseout", function(event, d) {
+                    d3.select(this).classed("highlighted", false);
+                })
+                .on("click", function(event, d) {
+                    showCountryInfo(d);
+                });
+        }).catch(function(error) {
+            document.getElementById("loading").innerHTML = "Error loading map. Please refresh.";
+            console.error("Error loading map:", error);
+        });
+
+        function getCountryName(id) {
+            // Map country IDs to names
+            const countryNames = {
+                840: "United States",
+                156: "China",
+                356: "India",
+                76: "Brazil",
+                643: "Russia",
+                124: "Canada",
+                36: "Australia",
+                276: "Germany",
+                250: "France",
+                826: "United Kingdom",
+                392: "Japan",
+                484: "Mexico",
+                32: "Argentina",
+                710: "South Africa",
+                818: "Egypt",
+                566: "Nigeria",
+                360: "Indonesia",
+                380: "Italy",
+                724: "Spain",
+                410: "South Korea"
+            };
+            return countryNames[id] || null;
+        }
+
+        function showCountryInfo(d) {
+            const countryName = getCountryName(d.id);
+            const infoPanel = document.getElementById("info-panel");
+            
+            if (!countryName) {
+                document.getElementById("country-name").textContent = "Unknown Country";
+                document.getElementById("continent").textContent = "-";
+                document.getElementById("population").textContent = "-";
+                document.getElementById("capital").textContent = "-";
+                document.getElementById("region").textContent = "-";
+                document.getElementById("news-container").innerHTML = '<p style="color: #666; font-size: 14px;">No data available</p>';
+            } else {
+                const data = countryData[countryName] || {};
+                
+                document.getElementById("country-name").textContent = countryName;
+                document.getElementById("continent").textContent = data.continent || "Unknown";
+                document.getElementById("population").textContent = data.population || "Unknown";
+                document.getElementById("capital").textContent = data.capital || "Unknown";
+                document.getElementById("region").textContent = data.region || "Unknown";
+                
+                // Display news
+                const newsContainer = document.getElementById("news-container");
+                const countryNews = newsData[countryName];
+                
+                if (countryNews && countryNews.length > 0) {
+                    newsContainer.innerHTML = countryNews.map(news => `
+                        <div class="news-item">
+                            <div class="news-headline">${news.headline}</div>
+                            <div class="news-source">${news.source}</div>
+                        </div>
+                    `).join("");
+                } else {
+                    newsContainer.innerHTML = '<p style="color: #666; font-size: 14px;">No recent news available</p>';
+                }
+            }
+            
+            infoPanel.classList.remove("hidden");
+        }
+    </script>
+</body>
+</html>
